@@ -1,11 +1,12 @@
 // Archive each session so historical views never use the following day's signals.
 import {waveThemeEvidence} from './second-wave-themes.mjs';
+import {wavePopularity} from './second-wave-popularity.mjs';
 const start='2026-11-09';
 const positive=n=>Number.isFinite(n)&&n>0;
 const complete=p=>p?.complete===true&&Array.isArray(p.stocks);
 function reversalText(r){
  const e=r.reversalEvent;
- if(e)return `重点 · ${e.date} 断板次日反包涨停；${e.recovered===null?'收复前板情况待核':e.recovered?`已收复前板收盘 ${e.boardClose}`:`尚未收复前板收盘 ${e.boardClose}`}；主动性待核`;
+ if(e)return `形态记录 · ${e.date} 断板次日反包涨停；${e.recovered===null?'收复前板情况待核':e.recovered?`已收复前板收盘 ${e.boardClose}`:`尚未收复前板收盘 ${e.boardClose}`}；主动性待核`;
  return r.reversalCheck?`${r.reversalCheck.date} ${r.reversalCheck.result}`:'尚无已核实的断板次日反包记录';
 }
 export function waveDay({date,prev,prior,current,quotes,last}){
@@ -83,20 +84,24 @@ export function attachWave(base,{from=start,end=base.sessions.at(-1)}={}){
   }
   if(date!==start&&!snapshots[prev])s.missing.push('上个交易日名单未衔接');
   snapshots[date]=s;
-  const active=Object.values(s.pool).sort((a,b)=>(b.reversalEvent?.date||'').localeCompare(a.reversalEvent?.date||'')||b.entry.localeCompare(a.entry)||a.code.localeCompare(b.code));
-  const focus=active.filter(r=>r.reversalEvent).map(r=>({code:r.code,name:r.name,date:r.reversalEvent.date,entry:r.entry,height:r.height,close:r.reversalEvent.close,boardClose:r.reversalEvent.boardClose,recovered:r.reversalEvent.recovered}));
+  const popularity=day.sections.find(x=>x.id==='popularity'),recognition=wavePopularity(popularity,date);
+  for(const r of [...Object.values(s.pool),...s.removed])r.popularity=recognition(r.code);
+  const active=Object.values(s.pool).sort((a,b)=>Number(b.popularity.status==='in')-Number(a.popularity.status==='in')||(b.reversalEvent?.date||'').localeCompare(a.reversalEvent?.date||'')||(a.popularity.rank??Infinity)-(b.popularity.rank??Infinity)||b.entry.localeCompare(a.entry)||a.code.localeCompare(b.code));
+  const focus=active.filter(r=>r.reversalEvent&&r.popularity.status==='in').map(r=>({code:r.code,name:r.name,date:r.reversalEvent.date,entry:r.entry,height:r.height,close:r.reversalEvent.close,boardClose:r.reversalEvent.boardClose,recovered:r.reversalEvent.recovered,popularity:r.popularity}));
+  const recognitionCounts={in:active.filter(r=>r.popularity.status==='in').length,out:active.filter(r=>r.popularity.status==='out').length,pending:active.filter(r=>r.popularity.status==='pending').length};
+  s.recognitionCounts=recognitionCounts;
   const themeEvidence=Object.fromEntries([...active,...s.removed].map(r=>[r.code,waveThemeEvidence(base,r,date)]));
-  const row=(r,action)=>[r.name+' '+r.code,r.reversalEvent?`${action==='移出'?'历史信号':'重点'} · ${r.reversalEvent.date} 次日反包`:'普通观察',themeEvidence[r.code].text,r.height,r.entry,action,r.close,r.bounds?`${r.bounds.low}–${r.bounds.high}（${r.bounds.from} 至 ${r.bounds.to}）`:'尚无可核平台',r.status,r.reversal];
+  const row=(r,action)=>[r.name+' '+r.code,r.reversalEvent?`${action!=='移出'&&r.popularity.status==='in'?'重点':'历史形态'} · ${r.reversalEvent.date} 次日反包`:'普通观察',r.popularity.text,r.popularity.conclusion,themeEvidence[r.code].text,r.height,r.entry,action,r.close,r.bounds?`${r.bounds.low}–${r.bounds.high}（${r.bounds.from} 至 ${r.bounds.to}）`:'尚无可核平台',r.status,r.reversal];
   s.sources=[...new Set([...s.sources,...active.flatMap(r=>r.reversalEvent?.sources||[])])];
   const themeMissing=Object.values(themeEvidence).filter(t=>t.missing).length;
   const section={id:'second-wave-watch',title:'龙头二波 · 每日观察池',
-   columns:['标的','重点信号','题材强度','首波连板','断板日','名单变化','收盘','参考平台','平台突破路径','断板反包路径'],
-   rows:[...active.map(r=>row(r,s.added.includes(r.code)?'新增':'留池')),...s.removed.map(r=>row(r,'移出'))],focus,themeEvidence,
-   status:s.missing.length||themeMissing?'partial':'complete',sources:[...new Set([...s.sources,...Object.values(themeEvidence).flatMap(t=>t.sources)])],
-   note:`新增 ${s.added.length} · 留池共 ${Object.keys(s.pool).length} · 重点 ${focus.length} · 今日移出 ${s.removed.length}。断板次日封板重点持续保留；参考平台收盘跌破移出。题材沿用首波归属，涨停家数取同日复盘分组，缺项用已标注的同花顺同名概念统计；强度取短线侠。括号为较前一交易日变化，不同口径不比较，未单列不算零。家数与强度同步回升仅供二次爆发观察，不确认买点。`+(s.missing.length?' 待核：'+s.missing.join('；'):'')+(themeMissing?` ${themeMissing} 只题材归属或当日强度缺少来源。`:'')};
+   columns:['标的','重点信号','当日人气排名','辨识度核验','题材强度','首波连板','断板日','名单变化','收盘','参考平台','平台突破路径','断板反包路径'],
+   rows:[...active.map(r=>row(r,s.added.includes(r.code)?'新增':'留池')),...s.removed.map(r=>row(r,'移出'))],focus,themeEvidence,recognitionCounts,
+   status:s.missing.length||themeMissing||recognitionCounts.pending?'partial':'complete',sources:[...new Set([...s.sources,...Object.values(themeEvidence).flatMap(t=>t.sources),...popularity?.sources||[]])],
+   note:`新增 ${s.added.length} · 形态留档 ${active.length} · 人气前100达标 ${recognitionCounts.in} · 降级观察 ${recognitionCounts.out} · 人气待核 ${recognitionCounts.pending} · 反包重点 ${focus.length} · 今日移出 ${s.removed.length}。同花顺同日盘后日榜前100（含第100）是辨识度必要条件之一；未达标不列合格二波候选，缺榜不推定未入榜。${popularity?.note||'人气来源待核。'} 历史反包事件保留，但不自动延续当日重点资格。参考平台收盘跌破移出。题材沿用首波归属，涨停家数取同日复盘分组，缺项用已标注的同花顺同名概念统计；强度取短线侠。括号为较前一交易日变化，不同口径不比较，未单列不算零。人气及题材数值不确认龙头地位或买点。`+(s.missing.length?' 待核：'+s.missing.join('；'):'')+(themeMissing?` ${themeMissing} 只题材归属或当日强度缺少来源。`:'')};
   day.sections=[...day.sections.filter(x=>x.id!==section.id),section];
   day.gaps=day.gaps.filter(x=>x.id!==section.id);
-  if(s.missing.length||themeMissing)day.gaps.push({id:section.id,title:section.title,status:'partial',note:[...s.missing,...(themeMissing?[`${themeMissing} 只题材归属或当日强度缺少来源`]:[])].join('；')});
+  if(s.missing.length||themeMissing||recognitionCounts.pending)day.gaps.push({id:section.id,title:section.title,status:'partial',note:[...s.missing,...(themeMissing?[`${themeMissing} 只题材归属或当日强度缺少来源`]:[]),...(recognitionCounts.pending?[`${recognitionCounts.pending} 只人气前100条件待核`]:[])].join('；')});
   day.status=day.gaps.length?'partial':'complete';
  }
  base.secondWave=snapshots;

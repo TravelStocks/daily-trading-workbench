@@ -37,7 +37,7 @@ test('next-day limit-up is priority even below the prior board close, and persis
  assert.equal(signal.pool.a.bounds,null);
  assert.equal(signal.pool.a.reversalEvent.date,'d2');
  assert.equal(signal.pool.a.reversalEvent.recovered,false);
- assert.match(signal.pool.a.reversal,/重点.*尚未收复/);
+ assert.match(signal.pool.a.reversal,/形态记录.*尚未收复/);
  const later=run(3,pool([stock('a',1)]),pool(),signal,history);
  assert.deepEqual(later.pool.a.reversalEvent,signal.pool.a.reversalEvent);
  assert.match(later.pool.a.reversal,/d2.*次日反包/);
@@ -71,7 +71,8 @@ test('dated signal replays keep a verified event during outages, but honor compl
  attachWave(base);
  assert.equal(base.secondWave[dates[1]].pool.a.reversalEvent,undefined);
  assert.equal(base.secondWave[dates[3]].pool.a.reversalEvent.date,dates[2]);
- assert.equal(base.days[dates[3]].sections.find(s=>s.id==='second-wave-watch').focus[0].date,dates[2]);
+ assert.equal(base.days[dates[3]].sections.find(s=>s.id==='second-wave-watch').focus.length,0);
+ assert.equal(base.secondWave[dates[3]].pool.a.popularity.status,'pending');
  const once=JSON.stringify(base);attachWave(base);assert.equal(JSON.stringify(base),once);
  const outage=structuredClone(base);outage.crowdingWatch.pools[dates[2]].complete=false;attachWave(outage);
  assert.equal(outage.secondWave[dates[3]].pool.a.reversalEvent.date,dates[2]);
