@@ -4,9 +4,20 @@ import {topFive,type Archive, type SourceSection} from './recap-source';
 import {candidateRows as activeCandidateRows,nextDayFields} from './required-candidates';
 import {requiredDailyReviews,entryOnly} from './required-reviews';
 import {activeThemeRows,themeFields,themeSlots} from './theme-review';
+import {conclusionFields,conclusionProgress,conclusionValue} from './review-conclusions';
 export type ReportSection={title:string;summary:string;facts:[string,string][];table?:{headers:string[];rows:string[][]};source?:SourceSection;missing:boolean};
 export type DailyReport={date:string;title:string;sections:ReportSection[];sourceUrl?:string;sourceTitle?:string;pending:string[];answered:number;submitted:boolean;appendix:[string,string][]};
 const text=(p:Paper,key:string)=>{const v=p.answers[key];return Array.isArray(v)?v.join('、'):v||''};
+export function buildConciseReport(date:string,p:Paper,archive:Archive):DailyReport{
+ const day=archive.days.find(d=>d.date===date),progress=conclusionProgress(p);
+ const sections:ReportSection[]=conclusionFields.map(f=>({title:f.title,summary:conclusionValue(p,f.id),facts:[],missing:false}));
+ const notes:[string,string][]=[];
+ if(p.review?.body)notes.push(['已保存的个人复盘',p.review.body]);
+ if(p.review?.next)notes.push(['已保存的补充预案',p.review.next]);
+ const summaryIds=new Set<string>(conclusionFields.map(f=>f.id));
+ const appendix:[string,string][]=[...notes,...Object.keys(p.answers).filter(id=>!summaryIds.has(id)&&text(p,id)).map(id=>[(fields.get(id)?.label||id)+' ['+id+']',text(p,id)] as [string,string])];
+ return {date,title:date+' 个人复盘结论',sections,sourceUrl:day?.url,sourceTitle:day?.title,pending:p.submitted?[]:progress.missing.map(f=>f.label+'未记录'),answered:progress.filled,submitted:p.submitted,appendix};
+}
 export function buildReport(date:string,p:Paper,archive:Archive):DailyReport{
  const a=(id:string)=>text(p,id),first=(...ids:string[])=>ids.map(a).find(Boolean)||'';
  const sourceDay=archive.days.find(d=>d.date===date),source=(pattern:RegExp)=>sourceDay?.sections?.find(s=>pattern.test(s.title));

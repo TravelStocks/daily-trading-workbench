@@ -2,6 +2,7 @@ import {fields,validDate,type Paper,type Answers} from './model';
 export type FillItem={id:string;label:string;value:string|string[]};
 export type FillPreview={items:FillItem[];notes:string[]};
 const aliases:Record<string,string[]>={
+ summaryTiming:['天时结论'],summaryTheme:['地利结论'],summaryLeader:['人和结论'],summaryExecution:['交易结论'],
  f143:['收盘周期','情绪周期','今天的周期'],f3:['一句话判断','核心判断','大盘判断'],f24:['最大市场风险','市场风险'],
  f60:['我的主线','当前主线','主线'],f62:['主线成立依据','主线依据'],f47:['当前分歧'],f48:['分歧后回流','回流情况'],f49:['持续性判断','持续性'],
  f170:['当前真正的核心','核心标的','第一核心'],f70:['谁最主动','最主动的个股'],f71:['谁最抗跌','最抗跌的个股'],f76:['竞争是否结束'],

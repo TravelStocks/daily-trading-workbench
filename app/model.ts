@@ -1,5 +1,6 @@
 import raw from './exam.json';
 import {leaderFields} from './leader-plan';
+import {conclusionFields} from './review-conclusions';
 export type Block={id?:string;type:string;label?:string;long?:boolean;placeholder?:string;options?:string[];multi?:boolean;headers?:string[];rows?:string[][]};
 export const sections=raw as {title:string;blocks:Block[]}[];
 export type Answers=Record<string,string|string[]>;
@@ -15,6 +16,7 @@ export function personalPlan(p:Paper){
  return parts.length?parts.join('；')+'。':'';
 }
 export const fields=new Map<string,{label:string;options?:string[];multi?:boolean}>();
+for(const f of conclusionFields)fields.set(f.id,{label:f.label});
 for(const [key,label] of leaderFields)fields.set(key,{label:'龙头预案 · '+label});
 for(const s of sections)for(const b of s.blocks){
  if(b.type==='text'||b.type==='choice')fields.set(b.id!,{label:b.label!,options:b.options,multi:b.multi});
@@ -35,7 +37,7 @@ export function validatePaper(v:unknown):v is Paper{
 }
 export function validDate(d:string){return /^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d+'T12:00:00Z').toISOString().slice(0,10)===d}
 export function chinaDate(){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())}
-export function markdown(date:string,p:Paper){return '# 交易日课 · '+date+'\n\n'+sections.map((s,i)=>'## '+s.title+(p.done.includes(i)?' ✓':'')+'\n\n'+s.blocks.map(b=>{
+export function markdown(date:string,p:Paper){return '# 交易日课 · '+date+'\n\n'+conclusionFields.filter(f=>p.answers[f.id]).map(f=>'## '+f.label+'\n\n'+p.answers[f.id]).join('\n\n')+'\n\n'+sections.map((s,i)=>'## '+s.title+(p.done.includes(i)?' ✓':'')+'\n\n'+s.blocks.map(b=>{
  if(b.type==='heading')return '### '+b.label;
  if(b.type==='text'||b.type==='choice'){const val=p.answers[b.id!];return '**'+b.label+'**：'+(Array.isArray(val)?val.join('、'):val||'未填写')}
  if(b.type==='table')return b.rows!.map((row,r)=>row[0]+'：'+row.slice(1).map((v,j)=>{const c=j+1;return v.includes('□')?'':b.headers![c]+' '+(p.answers[b.id+'_'+r+'_'+c]||'—')}).filter(Boolean).join('；')+(p.answers[b.id+'_'+r+'_rating']?'；判断 '+p.answers[b.id+'_'+r+'_rating']:'')).join('\n\n');
