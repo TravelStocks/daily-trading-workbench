@@ -47,6 +47,8 @@ jobs:
           node scripts/sync-daily-baseline.mjs "${args[@]}" --cache-dir "$RUNNER_TEMP/baseline-evidence"
       - name: Commit public observations
         run: |
+          node scripts/build-baseline-view.mjs
+          git add docs/data/daily-view.json.gz
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add public/data/market-context.json docs/data/market-context.json
