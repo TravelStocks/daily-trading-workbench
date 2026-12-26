@@ -3,7 +3,7 @@ export type SourceSection={title:string;text:string};
 export type Day={date:string;label:string;summary:string;url?:string;title?:string;cycle?:string;updatedAt?:string;sections?:SourceSection[];metrics?:Record<string,string>};
 export type Point={date:string;name:string;strength:number|null;state:string;raw:string;sourceDate?:string;url?:string;next?:string;judgment?:string};
 export type Archive={version:number;latest:string;days:Day[];points:Point[];source:string;syncNote?:string;conflicts:{date:string;name:string;previous:string;current:string;sourceDate:string}[]};
-export const publicRoot='https://travelstocks.github.io/daily-trading-review/';
+export const publicRoot=typeof location!=='undefined'&&['127.0.0.1','localhost'].includes(location.hostname)?location.origin+'/daily-trading-review/':'https://travelstocks.github.io/daily-trading-review/';
 const entities:Record<string,string>={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' '};
 export function plain(html:string){return html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,'').replace(/<[^>]*>/g,' ').replace(/&#(x[\da-f]+|\d+);/gi,(_,n)=>{const c=n[0].toLowerCase()==='x'?parseInt(n.slice(1),16):Number(n);return c>0&&c<=0x10ffff?String.fromCodePoint(c):''}).replace(/&(amp|lt|gt|quot|apos|nbsp);/g,(_,n)=>entities[n]).replace(/\s+/g,' ').trim()}
 export function tables(html:string):string[][][]{return [...html.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)].map(t=>[...t[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(r=>[...r[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(c=>plain(c[1]))).filter(r=>r.length))}

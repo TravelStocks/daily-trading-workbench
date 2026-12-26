@@ -1,8 +1,18 @@
 // Extract only the original recap site's fixed reference content; never execute its HTML.
-// Usage: node scripts/sync-handbook.mjs [path/to/original/index.html]
+// Usage: node scripts/sync-handbook.mjs [path/to/review/library.html]
 import {readFileSync,writeFileSync} from 'node:fs';
+import {dirname,join} from 'node:path';
 const root='https://travelstocks.github.io/daily-trading-review/';
-const html=process.argv[2]?readFileSync(process.argv[2],'utf8'):await (async()=>{const r=await fetch(root,{signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error(`Source HTTP ${r.status}`);return r.text()})();
+const local=process.argv[2];
+async function readPage(name){
+ if(local)return readFileSync(join(dirname(local),name),'utf8');
+ const r=await fetch(new URL(name,root),{signal:AbortSignal.timeout(15000)});
+ if(!r.ok)throw Error(`Source HTTP ${r.status}`);
+ return r.text();
+}
+const original=local?readFileSync(local,'utf8'):'';
+const html=original.includes('class="stat"')&&original.includes('class="knowledge-card"')
+ ?original:(await readPage('archive-tools.html'))+'\n'+(await readPage('library.html'));
 const entities={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' '};
 const plain=s=>s.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,'').replace(/<[^>]*>/g,'').replace(/&(amp|lt|gt|quot|apos|nbsp);/g,(_,n)=>entities[n]).replace(/\s+/g,' ').trim();
 const elements=(source,tag,cls)=>[...source.matchAll(new RegExp(`<${tag}\\b[^>]*class="${cls}(?: [^"]*)?"[^>]*>([\\s\\S]*?)<\\/${tag}>`,'g'))].map(m=>m[1]);
