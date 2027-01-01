@@ -5,6 +5,8 @@ import {parseLimitUps} from './duanxianxia.mjs';
 import {buildCrowdingWatch,crowdingSection,parseAdjustedSeries,parseTencentAdjusted,parseSohuHistory} from './crowding-watch.mjs';
 import {buildThemeFactor} from './theme-factor.mjs';
 import {attachWave} from './second-wave.mjs';
+import {collectLeaderInputs,thsRanks} from './old-leader-inputs.mjs';
+import {attachOldLeaders} from './old-leaders.mjs';
 import {collectWaveThemeStrength} from './second-wave-themes.mjs';
 
 export const number=v=>v!==null&&v!==undefined&&String(v).trim()!==''&&Number.isFinite(Number(v))?Number(v):null;
@@ -261,10 +263,10 @@ export async function collectBaseline({from,to,now=new Date(),cacheDir}={}){
   const hotTime=hot?.data?.timestamp||hot?.data?.time;
   const hotDate=hotTime?chinaDate(Number(hotTime)<1e12?Number(hotTime)*1000:Number(hotTime)):(date===today&&sessions.at(-1)===today?today:null);
   const hotRows=hot?.data?.stock_list;
-  const oldHot=old.days?.[date]?.sections?.find(s=>s.id==='popularity'&&s.status==='complete');
+  const oldHot=old.days?.[date]?.sections?.find(s=>s.id==='popularity'&&s.status!=='missing');
   const popularity=hotDate===date&&Array.isArray(hotRows)?section('popularity','人气榜',['排名','个股'],hotRows.map((s,i)=>[s.order??s.rank??i+1,`${s.name} ${s.code}`]),'同花顺日榜；无来源时间戳时仅按当天采集时点留存，非官方历史收盘榜。采集时刻 '+fetchedAt+'；排名变化须有此前同口径快照。',[hotSource]):oldHot||section('popularity','人气榜',[],[],'历史同花顺排行未取得可验证的目标日期；不以最新榜单回填。',[hotSource],'missing');
   if(hotDate===date&&Array.isArray(hotRows))popularity.popularitySnapshot={date,provider:'同花顺',rankingType:'day',observedAt:fetchedAt};
-  sections.push(popularity);
+  sections.push(oldHot&&Object.keys(thsRanks({date,sections:[oldHot]})).length>Object.keys(thsRanks({date,sections:[popularity]})).length?oldHot:popularity);
   const auction=auctions.days[date]?.previousDate===previousDate?auctions.days[date]:null,auctionMap=new Map((auction?.rows||[]).map(r=>[r.code,r]));
   sections.push(section('auction','昨日涨停 / 连板竞价与收盘对照',['样本','总数','竞价有效数','配对有效数','竞价等权涨幅（%）','配对收盘等权涨幅（%）'],[['全部涨停',prior?.stocks||[]],['连板',prior?.stocks.filter(s=>s.boards>=2)||[]],['首板',first]].map(([label,c])=>{const matched=c.filter(s=>auctionMap.has(s.code)),paired=matched.filter(s=>Number.isFinite(bars[s.code]?.[date]?.pct));return [label,c.length,matched.length,paired.length,fixed(mean(paired.map(s=>auctionMap.get(s.code).pct))),fixed(mean(paired.map(s=>bars[s.code][date].pct)))]}),auction?`${auction.method} 竞价与收盘均值使用同一配对子集。`:'未取得可验证的最终集合竞价历史快照；日线开盘价不冒充竞价。缺少竞价的配对子集均值不计算。',auction?.sources||[sourceDxx],auction&&auction.rows.length===prior?.stocks.length?'complete':'partial'));
   const leaderSource=dataUrl('RPT_DAILYBILLBOARD_DETAILS',`(TRADE_DATE='${date}')`);
@@ -299,10 +301,14 @@ export async function collectBaseline({from,to,now=new Date(),cacheDir}={}){
  restoreDatedEvidence(result,context);
  result.secondWave=old.secondWave||{};
  result.secondWaveThemes=old.secondWaveThemes||{};
+ result.oldLeaderInputs=old.oldLeaderInputs;
+ result.oldLeaders=old.oldLeaders;
+ await collectLeaderInputs(result,dates);
  attachWave(result,{from:dates[0],end:dates.at(-1)});
  result.secondWaveThemes=await collectWaveThemeStrength(result,{from:dates[0],end:dates.at(-1),post,fetchedAt,counts:context.themes});
  errors.push(...result.secondWaveThemes.errors);
  attachWave(result,{from:dates[0],end:dates.at(-1)});
+ attachOldLeaders(result,dates[0]);
  for(const path of [file,'docs/data/daily-baseline.json']){await fs.mkdir(path.slice(0,path.lastIndexOf('/')),{recursive:true});await fs.writeFile(path,JSON.stringify(result))}
  return result;
 }

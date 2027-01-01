@@ -26,7 +26,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test scripts/second-wave.test.mjs
+      - run: node --test scripts/second-wave.test.mjs scripts/old-leaders.test.mjs
       - name: Capture final auction when on time
         if: github.event.schedule == '27 1 * * 1-5'
         run: node scripts/capture-auction.mjs
@@ -49,6 +49,7 @@ jobs:
         run: |
           node scripts/build-baseline-view.mjs
           git add docs/data/daily-view.json.gz
+          if [ -f docs/data/old-leaders.json ]; then git add docs/data/old-leaders.json; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add public/data/market-context.json docs/data/market-context.json
