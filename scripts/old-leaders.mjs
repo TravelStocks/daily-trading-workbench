@@ -1,5 +1,6 @@
 import {benchmark,thsRanks,kplSource} from './old-leader-inputs.mjs';
 import {waveThemeAssociation} from './second-wave-themes.mjs';
+import {themeDay,themeMatch,evaluateSignal,prioritize} from './old-leader-signals.mjs';
 
 const valid=q=>q?.close>0&&q.volume>0&&Number.isFinite(q.pct);
 const round=n=>Math.round(n*1e6)/1e6;
@@ -70,7 +71,7 @@ function boardTheme(base,s,entry,peak){
   themes(base,peak).find(t=>t.code===s.code)?.plate||null;
 }
 
-function candidate(base,r,dates,ranking,group,previous){
+function candidate(base,r,dates,ranking,group,previous,days,rankHistory){
  const {code,entry,peak,original}=r,date=dates.at(-1),quotes=base.quoteCache.stocks[code]||{};
  const bars=dates.slice(-11).map(d=>quotes[d]),q=bars.at(-1),five=bars.slice(-5);
  if(five.length!==5||!five.every(valid))return {missing:true};
@@ -79,16 +80,15 @@ function candidate(base,r,dates,ranking,group,previous){
  const limit=base.crowdingWatch.pools[date].stocks;
  const today=group.find(x=>x.code===code);
  const theme=today?.plate||original;
- const matches=(s)=>theme&&theme!=='其他概念'&&[s.plate,...s.tags||[]].some(n=>n&&theme.split(/[\/、]/).some(t=>n===t||n===theme));
+ const matches=s=>themeMatch(s,theme);
  const members=new Set(group.filter(matches).map(t=>t.code));
  const waveStart=dates.indexOf(peak)-r.height+1;
  const others=limit.filter(s=>s.code!==code&&members.has(s.code)&&s.boards>0&&dates.length-s.boards>waveStart);
  const best=s=>Math.min(ranking.ths[s.code]??Infinity,ranking.kpl[s.code]??Infinity);
  others.sort((a,b)=>b.boards-a.boards||best(a)-best(b)||a.code.localeCompare(b.code));
  const fresh=others.filter(s=>s.boards===others[0].boards&&best(s)===best(others[0]));
- const recent=dates.slice(-3).map(d=>new Set(themes(base,d).filter(matches).map(s=>s.code)).size);
- const rotation=recent.some(n=>n>=3);
- const active=base.secondWave?.[date]?.pool?.[code];
+ const snapshot=base.secondWave?.[date];
+ const active=snapshot?.pool?.[code]||snapshot?.removed?.find(s=>s.code===code&&s.entry===entry);
  const wave=active?.entry===entry?active:null;
  const history=dates.slice(Math.max(dates.indexOf(entry),dates.length-21),-1);
  // After a lost platform the long archive may establish a new, independent base.
@@ -102,37 +102,39 @@ function candidate(base,r,dates,ranking,group,previous){
  const comparable=bars.length===11&&bars.slice(1).every((x,i)=>aligned(x,bars[i]));
  const ma5=comparable?mean(five.map(x=>x.close)):null,ma10=comparable?mean(bars.slice(-10).map(x=>x.close)):null;
  const ratio=bars.length>=6&&valid(bars.at(-6))?q.volume/mean(bars.slice(-6,-1).map(x=>x.volume)):null;
- const regained=dates.at(-2)===entry&&limit.some(s=>s.code===code&&s.boards===1);
+ const prior=base.crowdingWatch.pools[entry];
+ const regained=dates.at(-2)===entry&&full(prior,entry)&&prior.scopeKey===base.crowdingWatch.pools[date].scopeKey&&
+  limit.some(s=>s.code===code&&s.boards===1);
  const breakout=bounds&&aligned(q,bars.at(-2))&&q.close>bounds.high&&bars.at(-2).close<=bounds.high;
  const near=bounds&&q.close<=bounds.high&&q.close>=bounds.high*.97;
- const recognized=ranking.ths[code]<=100;
- const popular=recognized&&previous.ths[code]<=100;
  const rising=comparable&&ma5>=ma10&&q.close>=ma5&&ma5>mean(bars.slice(-6,-1).map(x=>x.close));
- const holding=popular&&rising&&rotation&&original&&theme===original&&recent.filter(n=>n>0).length>=2&&
-  dates.indexOf(entry)<=dates.length-4&&recent.some(n=>n<3&&n>0);
- const type=!recognized?'等待确认':(regained||breakout)&&rotation&&fresh.length?'龙头二波候选':holding?'抱团龙候选':
-  rising&&popular&&dates.indexOf(entry)<=dates.length-4?'连板转趋势候选':'等待确认';
- const mode=regained?'断板反包':breakout?'平台突破':holding&&q.pct<=0&&q.low<=ma5?'高位抱团趋势低吸':'等待确认';
- const reason=regained?'断板次日重新封板':breakout?'收盘越过平台上沿':near?'距平台上沿不足 3%':holding?'原题材轮动，前排守住五日线':
-  rising?'五日线抬升，收盘守在其上':bounds&&q.close<bounds.low?'跌破参考平台':'尚未形成新的确认信号';
- const check=!recognized?'同花顺前百资格待核或降级':!theme?'题材归属待核':!rotation?'近三日题材回流待核':!fresh.length?'同题材新前排待核':'核对主动性与同题材跟随';
  const since=dates.length-1-dates.indexOf(entry);
- return {...r,days:since,long:dates.length-dates.indexOf(peak)>30,theme,
+ const row={...r,days:since,long:dates.length-dates.indexOf(peak)>30,theme,
   ths:ranking.ths[code],kpl:ranking.kpl[code],prevThs:previous.ths[code],prevKpl:previous.kpl[code],
   loss,space:distance(code,dates,quotes,base.quoteCache.indices),
-  fresh:fresh.map(s=>s.name+' '+s.boards+'板'),ratio,ma5,ma10,mode,type,bounds,reason,check,
-  trend:five.map(x=>[x.close,x.volume]),near,rotation:recent.at(-1)>=3&&recent.at(-2)>0&&recent.at(-2)<3,
-  previousReversal:wave?.reversalEvent?.date};
+  fresh:fresh.map(s=>s.name+' '+s.boards+'板'),ratio,ma5,ma10,bounds,
+  trend:five.map(x=>[x.close,x.volume]),near,previousReversal:wave?.reversalEvent?.date};
+ const alignedPeak=regained&&aligned(q,bars.at(-2))&&aligned(bars.at(-2),quotes[peak]);
+ return {...row,...evaluateSignal(row,{days,bars,ranks:rankHistory,previousClose:bars.at(-2).close,
+  boardClose:quotes[peak]?.close,alignedPeak,breakout,resealed:regained,rising})};
 }
 
 export function attachOldLeaders(base,from=base.sessions[0]){
  const snapshots=base.oldLeaders??={},pools=base.crowdingWatch.pools;
  const sessions=[...new Set([...(base.crowdingWatch.sessions||[]),...base.sessions])].sort();
- let archive={},previous={ths:{},kpl:{}};
+ let archive={};
+ const cache=new Map();
+ function context(d){
+  if(!cache.has(d)){
+   const group=themes(base,d);
+   cache.set(d,{group,rank:ranks(base,d),day:themeDay(base,d,group)});
+  }
+  return cache.get(d);
+ }
  for(let i=1;i<sessions.length;i++){
   const d=sessions[i],prev=sessions[i-1],day=base.days[d];
   if(d>base.sessions.at(-1))break;
-  if(d<from&&snapshots[d]){archive=structuredClone(snapshots[d].archive);previous=ranks(base,d);continue}
+  if(d<from&&snapshots[d]){archive=structuredClone(snapshots[d].archive);continue}
   const pool=pools[d],prior=pools[prev],complete=full(pool,d),dates=sessions.slice(0,i+1);
   if(complete&&full(prior,prev)&&prior.scopeKey&&prior.scopeKey===pool.scopeKey){
    for(const s of prior.stocks){
@@ -140,8 +142,9 @@ export function attachOldLeaders(base,from=base.sessions[0]){
     archive[s.code]={name:s.name,code:s.code,height:s.boards,entry:d,peak:prev,original:boardTheme(base,s,d,prev)};
    }
   }
-  if(!day){previous={ths:{},kpl:{}};continue}
-  const ranking=ranks(base,d),group=themes(base,d),rows=[],long=[],pending=[],excluded=[];
+  if(!day)continue;
+  const {rank:ranking,group}=context(d),previous=context(prev).rank,rows=[],long=[],pending=[],excluded=[];
+  const history=dates.slice(-5).map(context),days=history.map(h=>h.day),rankHistory=history.map(h=>h.rank);
   const total=Object.values(ranking.ths).filter(n=>n<=20).length,kpl=Object.keys(ranking.kpl).length;
   const current=new Set(pool?.stocks?.filter(s=>s.boards>=3).map(s=>s.code));
   const tracked=[];
@@ -152,7 +155,7 @@ export function attachOldLeaders(base,from=base.sessions[0]){
    if(record)tracked.push(record);
    const hit=ranking.ths[r.code]<=20||ranking.kpl[r.code]<=10;
    if(!complete||current.has(r.code)||(!r.admitted&&!hit))continue;
-   const item=candidate(base,r,dates,ranking,group,previous);
+   const item=candidate(base,r,dates,ranking,group,previous,days,rankHistory);
    if(item.missing){if(record)record.status='行情待核';if(hit)pending.push(r.name);continue}
    if(item.excluded){if(record)record.status='连跌过滤';if(hit)excluded.push(r.name);continue}
    if(!item.long&&hit){r.admitted??=d;rows.push(item)}
@@ -160,14 +163,13 @@ export function attachOldLeaders(base,from=base.sessions[0]){
     record.status='今日重看';long.push(item);
    }
   }
-  previous=ranking;
-  const order=(a,b)=>(a.ths??101)-(b.ths??101)||(a.kpl??11)-(b.kpl??11);
+  const leaders=prioritize(rows,long);
   const gap=dates.slice(-30).some(t=>!full(pools[t],t))||dates.length<30;
   const ladder=complete?pool.stocks.filter(s=>s.boards>=3).map(s=>{
    const q=base.quoteCache.stocks[s.code]||{};
    return {...s,theme:group.find(g=>g.code===s.code)?.plate,ratio:q[prev]?.volume>0&&q[d]?.volume>0?q[d].volume/q[prev].volume:null,amount:q[d]?.amount};
   }).sort((a,b)=>b.boards-a.boards):null;
-  snapshots[d]={date:d,ladder,rows:rows.sort(order),long:long.sort(order),archive:structuredClone(archive),
+  snapshots[d]={version:2,date:d,ladder,rows,long,leaders,archive:structuredClone(archive),
    total,kpl,thsTime:ranking.thsTime,kplTime:ranking.kplTime,pending,excluded,gap,
    tracking:tracked.length,tracked};
  }

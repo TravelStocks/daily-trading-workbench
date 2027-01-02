@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {maxLoss,distance,attachOldLeaders,publicSnapshot} from './old-leaders.mjs';
 import {parseKpl,kplSource,radarHot,radarThemes,collectLeaderInputs} from './old-leader-inputs.mjs';
+import {analyzeTheme,readRhythm,themeDay,prioritize,evaluateSignal} from './old-leader-signals.mjs';
 
 const code='002111',name='样本甲';
 const day=i=>new Date(Date.UTC(2026,0,1+i)).toISOString().slice(0,10);
@@ -99,4 +100,86 @@ test('an incomplete source retry cannot remove a prior verified KPL snapshot',as
  b.oldLeaderInputs.kpl[d]={date:d,time:'17:00:00',source:kplSource,rows:[{name,rank:1}]};
  await collectLeaderInputs(b,[d],async()=>{throw Error('offline')});
  assert.equal(b.oldLeaderInputs.kpl[d].rows[0].rank,1);
+});
+
+const rhythm=counts=>readRhythm(counts.map((count,i)=>({count,peers:count,first:count,date:day(i)})));
+test('breadth is not rank: daily floor, sustained activity, repairs, repeated rotation and missing dates',()=>{
+ assert.equal(rhythm([1,1,1]).pass,false);
+ assert.equal(rhythm([3,0,0]).pass,true);
+ assert.equal(rhythm([3,0,0]).returnToday,false);
+ assert.equal(rhythm([0,0,0]).absent,3);
+ assert.equal(rhythm([3,4,5]).label,'持续活跃');
+ assert.equal(rhythm([7,2,2,6]).label,'一次修复');
+ assert.equal(rhythm([2,3,1,4]).label,'反复轮动');
+ assert.equal(rhythm([7,5,21,8,31]).turns,2);
+ assert.equal(rhythm([2,null,1]).pass,null);
+ assert.equal(rhythm([4,null,1]).pass,true);
+ assert.equal(rhythm([2,3,null,5,6]).turns,0);
+ assert.equal(rhythm([3,3,null,4,4]).full,false);
+});
+test('one membership per closing stock, promotion by code and no scope substitution',()=>{
+ const b=fixture();
+ const days=[0,1,2].map(i=>{
+  const rows=[{code,name,boards:1},{code:'000002',name:'跟随',boards:i+1}];
+  b.crowdingWatch.pools[day(i)].stocks=rows;
+  const group=rows.map(s=>({...s,plate:'甲',tags:['乙','甲']}));
+  return themeDay(b,day(i),[...group,group[1]]);
+ });
+ const view=analyzeTheme(days,'甲/乙',code);
+ assert.deepEqual(view.points.map(p=>p.count),[2,2,2]);
+ assert.equal(view.points[1].promoted,1);
+ assert.equal(view.points[1].base,1);
+ assert.equal(view.points[1].first,0);
+ days[0].scope='other';
+ days[1]=themeDay(b,day(1),[]);
+ assert.deepEqual(analyzeTheme(days,'甲',code).points.map(p=>p.count),[null,null,2]);
+});
+function scenario(){
+ const b=fixture();
+ const days=[3,1,5,2,6].map((n,i)=>{
+  const stocks=Array.from({length:n},(_,j)=>({code:String(600000+j),name:'样本'+j,boards:i===4&&!j?2:1,plate:'原'}));
+  b.crowdingWatch.pools[day(i)].stocks=stocks;
+  return themeDay(b,day(i),stocks);
+ });
+ const bars=Array.from({length:11},(_,i)=>({low:8+i/10,high:12,close:i===10?11:10,pct:1,volume:100+i}));
+ const row={code,entry:day(0),days:4,original:'原',theme:'原',ths:18,ma5:10,ma10:9,ratio:1.2,space:{ten:20,thirty:30,near:10},fresh:['跟随']};
+ const context={days,bars,ranks:days.map(()=>({ths:{[code]:18},kpl:{}})),previousClose:10,boardClose:10,alignedPeak:true,breakout:false,resealed:true,rising:true};
+ return {row,context};
+}
+test('reseal needs a recovered close, new branches do not replace the first wave, price failure vetoes',()=>{
+ const {row,context}=scenario();
+ const check=(r={},c={})=>evaluateSignal({...row,...r},{...context,...c}).evidence;
+ assert.equal(check().tier,0);
+ assert.notEqual(check({},{boardClose:12}).tier,0);
+ assert.equal(check({},{alignedPeak:false}).tier,3);
+ assert.equal(check({original:'已退潮'}).tier,4);
+ assert.equal(check({original:'已退潮'}).current.today,6);
+ assert.equal(check({space:{near:10,ten:-1,thirty:20}}).tier,4);
+ assert.equal(check({space:{near:null,ten:null,thirty:20}}).tier,3);
+ assert.equal(check({ths:101}).tier,3);
+ assert.equal(check({bounds:{high:11.5,low:8}},{previousClose:12,resealed:false}).tier,4);
+ assert.equal(check({bounds:{high:11.5,low:8}},{resealed:false}).tier,2);
+ context.bars.at(-1).pct=-1;
+ assert.equal(check().risk,'题材回流，个股未跟涨');
+});
+test('price evidence beats popularity, both pools share ranks, no forced winner',()=>{
+ const {row,context}=scenario();
+ const item=(code,ths,more,signal)=>({code,ths,...evaluateSignal({...row,...more,ths},{...context,...signal})});
+ const hot=item('001',1,{bounds:{high:11.2,low:8},near:true},{resealed:false});
+ const first=item('002',18),tied=item('003',20);
+ const wait=item('004',2,{space:{near:null}});
+ const rows=[hot,first,wait];
+ assert.deepEqual(prioritize(rows,[tied]),['002','003']);
+ assert.deepEqual(rows.map(s=>s.priority),[1,3,null]);
+ assert.equal(tied.priority,1);
+ assert.deepEqual(prioritize([hot,wait],[]),[]);
+ assert.equal(hot.priority,null);
+});
+test('a later quote, ranking or theme cannot rewrite the earlier verdict',()=>{
+ const b=fixture(),d=day(38);
+ const before=JSON.stringify(attachOldLeaders(b)[d]);
+ b.days[day(39)].sections=[];
+ b.quoteCache.stocks[code][day(39)].pct=-10;
+ b.oldLeaderInputs.groups[day(39)]=[{code,name,plate:'新题材',boards:1}];
+ assert.equal(JSON.stringify(attachOldLeaders(b,d)[d]),before);
 });

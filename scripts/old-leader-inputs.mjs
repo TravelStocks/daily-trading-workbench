@@ -84,8 +84,12 @@ export async function collectLeaderInputs(base,dates,read=download){
   const url='https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param='+key+',day,'+sessions[0]+','+end+',90,';
   base.quoteCache.indices[key]={...saved,...indexHistory(await safe(url),key,url)};
  }));
- const wanted=new Set(dates);
+ const evidenceDays=new Set(dates.flatMap(d=>sessions.filter(t=>t<=d).slice(-5)));
+ const wanted=new Set(evidenceDays);
  const watch=new Set();
+ for(const r of Object.values(base.oldLeaders?.[sessions.filter(d=>d<dates[0]).at(-1)]?.archive||{})){
+  if(r.admitted)watch.add(r.code);
+ }
  for(const d of sessions.slice(-31))for(const s of base.crowdingWatch.pools[d]?.stocks||[])if(s.boards>=4)watch.add(s.code);
  const batch=async(items,fn)=>{
   const list=[...items];
@@ -101,7 +105,7 @@ export async function collectLeaderInputs(base,dates,read=download){
  for(const d of sessions.slice(-30))if(base.crowdingWatch.pools[d]?.stocks.some(s=>s.boards>=4))wanted.add(d);
  await batch(wanted,async d=>{
   const day=base.days[d];
-  if(day&&dates.includes(d)&&Object.values(thsRanks(day)).filter(rank=>rank<=20).length<20){
+  if(day&&evidenceDays.has(d)&&Object.values(thsRanks(day)).filter(rank=>rank<=20).length<20){
    const s=radarHot(await safe(radar+'hot/'+d+'.json'),d);
    if(s&&s.rows.length>Object.keys(thsRanks(day)).length){
     day.sections=[...day.sections.filter(x=>x.id!=='popularity'),s];
