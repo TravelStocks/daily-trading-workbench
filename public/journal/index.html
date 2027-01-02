@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f5f7f6">
+<title>每日复盘 · 交易日课</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="mark.svg">
+<script src="journal.js" defer></script>
+</head>
+<body>
+<header class="bar">
+ <div class="contain head">
+  <div class="brand"><img src="mark.svg" width="36" height="36" alt="">交易日课</div>
+  <nav aria-label="主导航" id="nav"></nav>
+  <div class="actions">
+   <span id="saved" aria-live="polite"></span>
+   <button class="solid" data-do="menu" aria-expanded="false" id="export"></button>
+   <div id="menu" class="popup" hidden></div>
+  </div>
+ </div>
+</header>
+<main class="contain">
+ <section class="hero">
+  <div class="datebar" id="datebar"></div>
+  <div class="headline"><h1 id="title">每日复盘</h1><span class="seal" aria-hidden="true">知行</span></div>
+  <div id="subline"></div>
+  <button class="solid" id="voice-open" type="button" data-do="speak" aria-haspopup="dialog">语音复盘</button>
+ </section>
+ <div id="screen"></div>
+</main>
+<dialog id="modal"></dialog>
+<dialog id="voice" aria-labelledby="voice-title">
+ <header><div><small id="voice-date"></small><h2 id="voice-title">语音复盘</h2></div>
+  <button id="voice-close" type="button" aria-label="关闭语音复盘"></button>
+ </header>
+ <section>
+  <label class="voice-label" for="voice-target">记录到</label>
+  <select id="voice-target"></select>
+  <p id="voice-hint"></p>
+  <div class="voice-controls">
+   <button class="solid" type="button" id="voice-mic"></button>
+   <span role="status" id="voice-status"></span>
+  </div>
+  <label class="voice-label" for="voice-draft">口述草稿 <small>可修改，确认前不写入</small></label>
+  <textarea rows="4" id="voice-draft" lang="zh-CN"></textarea>
+  <p class="voice-alt">也可点草稿框，按 <kbd>Win</kbd> + <kbd>H</kbd> 听写，手机可用键盘麦克风。</p>
+  <div id="voice-preview"></div>
+  <p class="voice-privacy">浏览器或系统听写可能联网处理语音。本站不保存录音，请避开账号等敏感信息。</p>
+ </section>
+ <footer>
+  <label id="voice-mark"><input id="voice-done" type="checkbox" class="tick">同时勾选本项</label>
+  <div><button id="voice-next" type="button" class="outline">写入并下一项</button>
+  <button id="voice-apply" type="button" class="solid">确认追加</button></div>
+ </footer>
+</dialog>
+<div id="toast" role="status" hidden></div>
+<input type="file" id="backup" accept="application/json,.json" hidden>
+<div id="paper"></div>
+</body>
+</html>
